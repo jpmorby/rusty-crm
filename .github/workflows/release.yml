@@ -33,7 +33,7 @@ jobs:
                   cp -r public resources dist/
                   [ -d database ] && cp -r database dist/
                   echo "${GITHUB_SHA}" > dist/REVISION
-                  printf '#!/bin/sh\n# Enhance deploy script: nothing to build, binary is prebuilt\nchmod +x rusty-crm\n' > dist/deploy.sh
+                  printf '#!/bin/sh\n# Enhance deploy script: nothing to build, binary is prebuilt\nchmod +x rusty-crm\n./rusty-crm migrate --no-interaction\n' > dist/deploy.sh
             - name: Publish to release branch
               run: |
                   cd dist
