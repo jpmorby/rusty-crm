@@ -17,7 +17,7 @@ Rules for every change to this repository. Source: `docs/ULTRAPLAN.md` section 4
 
 ## 4.3 Test before push
 - Required before every push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (or `cargo test <filter>` during work, full run before the last push), `npm run types:check`, `npm run check`.
-- Tests need a MySQL/MariaDB the test user can create databases on [V]. If the worker's machine has none, say so in the PR and let PR CI be the gate; never claim "tests pass" without having seen them pass, locally or in CI, and link the run.
+- Tests need a PostgreSQL the test user can create databases on [V]. If the worker's machine has none, say so in the PR and let PR CI be the gate; never claim "tests pass" without having seen them pass, locally or in CI, and link the run.
 - Every slice ships tests in the same PR. No test, no review.
 - Tests are HTTP feature tests with fakes (`queue::fake`, `mail::fake`, `storage::fake`, `event::fake`, HTTP fake), per AGENTS.md. Do not test the framework.
 
@@ -25,7 +25,7 @@ Rules for every change to this repository. Source: `docs/ULTRAPLAN.md` section 4
 - Additive only: new tables, new nullable or defaulted columns, new indexes. No drop, rename, type narrowing or `NOT NULL` without default on an existing table. The previous release must keep working against the new schema (ULTRAPLAN F12), and a rollback to it must too.
 - Removing or renaming is expand-contract over at least two releases, and the contract step is its own slice with its own approval.
 - Never edit a migration that has been merged. Add a new one.
-- One table change per file (ULTRAPLAN F5). MariaDB only: no partial or expression indexes, no `jsonb`/GIN, no arrays, no `RETURNING` assumptions, no Postgres enums, no transactional DDL assumptions. Use the schema builder; raw SQL only with a comment saying why, and it must be MariaDB-valid.
+- One table change per file (ULTRAPLAN F5). PostgreSQL only (no MySQL/MariaDB portability required). Use the schema builder; raw SQL only with a comment saying why. `jsonb`, partial indexes and GIN are allowed where a slice justifies them. No Postgres enum types (use text plus validation; enums are hard to change forward-only).
 - Identifier names under 64 characters (composite FK and index names get long; pass `.name(..)`).
 - Data backfills are idempotent and chunked, and run in a non-transactional migration only when they must [V option exists].
 - Every new tenant-owned table: `tenant_id` not null + FK, `unique(tenant_id, id)` if anything will reference it, indexes leading with `tenant_id`, and its name added to `scripts/check-tenant-scope.sh` in the same commit.
