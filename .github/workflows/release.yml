@@ -1,0 +1,43 @@
+name: Build release branch
+
+# Enhance has no C toolchain, so CI builds the binary and publishes a
+# ready-to-run tree to the `release` branch. Enhance deploys that branch.
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+concurrency:
+    group: release
+    cancel-in-progress: true
+
+jobs:
+    build:
+        runs-on: ubuntu-24.04   # glibc 2.39, same as the Enhance container
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v4
+              with: { node-version: 22 }
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+            - run: npm ci --audit=false && npm run build
+            - run: cargo build --release
+              env: { CARGO_BUILD_BUILD_DIR: '${{ github.workspace }}/target' }
+            - name: Assemble release tree
+              run: |
+                  mkdir -p dist/storage
+                  cp target/release/rusty-crm dist/rusty-crm 2>/dev/null || cp target/release/app dist/rusty-crm
+                  cp -r public resources dist/
+                  [ -d database ] && cp -r database dist/
+                  echo "${GITHUB_SHA}" > dist/REVISION
+                  printf '#!/bin/sh\n# Enhance deploy script: nothing to build, binary is prebuilt\nchmod +x rusty-crm\n' > dist/deploy.sh
+            - name: Publish to release branch
+              run: |
+                  cd dist
+                  git init -q -b release
+                  git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+                  git add -A; git commit -qm "Release ${GITHUB_SHA}"
+                  git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" release
