@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
     build:
-        runs-on: ubuntu-24.04   # glibc 2.39, same as the Enhance container
+        runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-node@v4
