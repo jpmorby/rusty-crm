@@ -578,3 +578,13 @@ For every tenant-owned resource touched, tests exist where tenants A and B each 
 10. Whether the queue guide requires extra tables (failed jobs, batches) beyond the scaffolded `jobs` migration (S26).
 11. Host header can be set per test request, needed only if subdomain tenancy is chosen (O1).
 12. Soft deletes have no model-level support (only the `soft_deletes()` column helper was found); if a later framework version adds it, revisit 1.1 "Deletes".
+
+## Decisions recorded (Jon, 2 Dec 2026 02:35 London, Jon Dev Projects chat)
+- O1 Tenant resolution supports BOTH. Default host (rusty.morby.org or the chosen primary domain): tenant from the user's session membership. A white-label domain mapped to a tenant implies that tenant, unless the logged-in user's membership resolves to a different tenant (then membership wins). Needs a `tenant_domains` table, resolution in one place (`src/tenancy.rs`), and isolation tests for both paths. Custom-domain DNS/TLS goes via DNS Admin / noc.
+- O2 Cron and a second process (queue worker, scheduler) are allowed on Enhance. S26 unblocked.
+- O3 Mail uses our own cluster/relays, not Resend.
+- O4 New crates `sha2`, `hex`, `csv` approved.
+- O5 Mirror the repo to scm.morby.org (needs a noc item).
+- O6 MariaDB accepted; Postgres to be evaluated later (keep SQL portable).
+- O7 Backups: suggestions pending.
+- O8 Redis available at 127.0.0.1:6379, no password, reachable only inside the site's PHP container (Jon, 02:3x). Use for cache, sessions and queue; database drivers stay as fallback. Not yet enabled on the site.
