@@ -17,19 +17,20 @@ jobs:
         name: Rust
         runs-on: ubuntu-latest
         services:
-            mysql:
-                image: mysql:8
+            mariadb:
+                # Production is MariaDB (ULTRAPLAN F13). 11.4 LTS pinned until O6
+                # confirms the production version; change both together.
+                image: mariadb:11.4
                 env:
-                    MYSQL_ROOT_PASSWORD: password
-                    MYSQL_DATABASE: laravel
+                    MARIADB_ROOT_PASSWORD: password
+                    MARIADB_DATABASE: laravel
                 ports:
                     - 3306:3306
                 options: >-
-                    --health-cmd "mysqladmin ping -ppassword"
+                    --health-cmd "healthcheck.sh --connect --innodb_initialized"
                     --health-interval 5s
                     --health-timeout 5s
                     --health-retries 20
-                    --health-retries 10
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
@@ -45,6 +46,9 @@ jobs:
 
             - name: Check formatting
               run: cargo fmt --check
+
+            - name: Tenant scope lint
+              run: scripts/check-tenant-scope.sh
 
             - uses: Swatinem/rust-cache@v2
               with:
