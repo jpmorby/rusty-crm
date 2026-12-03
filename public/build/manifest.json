@@ -1,0 +1,70 @@
+{
+  "_jsx-runtime-BZi9cxqW.js": {
+    "file": "assets/jsx-runtime-BZi9cxqW.js",
+    "name": "jsx-runtime",
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js"
+    ]
+  },
+  "_rolldown-runtime-WkwZ5CU-.js": {
+    "file": "assets/rolldown-runtime-WkwZ5CU-.js",
+    "name": "rolldown-runtime"
+  },
+  "resources/images/laravel.svg": {
+    "file": "assets/laravel-CCbr4B_e.svg",
+    "src": "resources/images/laravel.svg"
+  },
+  "resources/images/sky.webp": {
+    "file": "assets/sky-BTTfQZfb.webp",
+    "src": "resources/images/sky.webp"
+  },
+  "resources/js/app.tsx": {
+    "file": "assets/app-4cMP8m4q.js",
+    "name": "app",
+    "src": "resources/js/app.tsx",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js"
+    ],
+    "dynamicImports": [
+      "resources/js/pages/Error.tsx",
+      "resources/js/pages/Welcome.tsx"
+    ],
+    "css": [
+      "assets/app-kMKLtOIQ.css"
+    ]
+  },
+  "resources/js/pages/Error.tsx": {
+    "file": "assets/Error-CNqFv-Dn.js",
+    "name": "Error",
+    "src": "resources/js/pages/Error.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  },
+  "resources/js/pages/Welcome.tsx": {
+    "file": "assets/Welcome-BePW72tV.js",
+    "name": "Welcome",
+    "src": "resources/js/pages/Welcome.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js",
+      "resources/js/app.tsx",
+      "_jsx-runtime-BZi9cxqW.js"
+    ],
+    "dynamicImports": [
+      "resources/js/welcome/terrain.ts"
+    ],
+    "assets": [
+      "assets/laravel-CCbr4B_e.svg",
+      "assets/sky-BTTfQZfb.webp"
+    ]
+  },
+  "resources/js/welcome/terrain.ts": {
+    "file": "assets/terrain-BbS6vs-h.js",
+    "name": "terrain",
+    "src": "resources/js/welcome/terrain.ts",
+    "isDynamicEntry": true
+  }
+}
