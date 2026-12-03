@@ -17,17 +17,18 @@ jobs:
         name: Rust
         runs-on: ubuntu-latest
         services:
-            mariadb:
-                # Production is MariaDB (ULTRAPLAN F13). 11.4 LTS pinned until O6
-                # confirms the production version; change both together.
-                image: mariadb:11.4
+            postgres:
+                # Production is PostgreSQL (ULTRAPLAN decisions, 2 Dec 2026). Pin the
+                # major version to production's once confirmed; change both together.
+                image: postgres:16
                 env:
-                    MARIADB_ROOT_PASSWORD: password
-                    MARIADB_DATABASE: laravel
+                    # Throwaway CI container: trust auth, so no password exists anywhere.
+                    POSTGRES_HOST_AUTH_METHOD: trust
+                    POSTGRES_DB: laravel
                 ports:
-                    - 3306:3306
+                    - 5432:5432
                 options: >-
-                    --health-cmd "healthcheck.sh --connect --innodb_initialized"
+                    --health-cmd "pg_isready -U postgres -d laravel"
                     --health-interval 5s
                     --health-timeout 5s
                     --health-retries 20
@@ -36,7 +37,7 @@ jobs:
             CARGO_INCREMENTAL: 0
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            DATABASE_URL: mysql://root:password@127.0.0.1:3306/laravel
+            DATABASE_URL: postgres://postgres@127.0.0.1:5432/laravel
         steps:
             - uses: actions/checkout@v7
 
