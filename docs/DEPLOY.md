@@ -54,3 +54,9 @@ Panel deploy history: redeploy an earlier release still in `deploys/` (last 5 ke
 ## Gotchas seen on first deploy
 - `migrate --no-interaction` is answered "no" in production: use `--force`.
 - (MariaDB era, superseded) nothing listened on TCP 3306 in the container; prefer the Postgres socket above.
+
+## Database backups (O7)
+- `scripts/backup-db.sh` runs `pg_dump -Fc`, encrypts with gpg (AES256, passphrase in `~/.backup-passphrase`, mode 600, never in git), writes to `~/backups`, keeps the newest 7.
+- Tested 3 Dec 2026: dump decrypts and `pg_restore -l` lists 70 objects.
+- Restore: `gpg --batch --pinentry-mode loopback --passphrase-file ~/.backup-passphrase -d FILE | pg_restore -h /var/run/postgresql -U rusty_mo1_crm -d DB --clean --if-exists`.
+- Not yet done: a scheduler (the site container has no cron) and an off-server copy (needs a sysadmin item). Until the passphrase is escrowed off-server, losing the server loses the backups.

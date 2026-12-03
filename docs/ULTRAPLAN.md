@@ -586,6 +586,6 @@ For every tenant-owned resource touched, tests exist where tenants A and B each 
 - O4 New crates `sha2`, `hex`, `csv` approved.
 - O5 Mirror the repo to scm.morby.org (needs a noc item).
 - O6 SUPERSEDED (Jon, 2 Dec 2026): PostgreSQL, not MariaDB. The MariaDB switch (commit afc8b8e) assumed Enhance had no Postgres, which was wrong. Production: Unix socket `/var/run/postgresql`, fallback TCP 10.169.0.24, DB user `rusty_mo1_crm` (docs/DEPLOY.md). O6 closed. Done in slice S01b.
-- O7 Backups: suggestions pending; the database part becomes `pg_dump -Fc` (owner to be named).
+- O7 Backups: `scripts/backup-db.sh` (S01c): encrypted `pg_dump -Fc`, 7 kept on-server. Scheduler and off-server copy still open.
 - O8 Redis available at 127.0.0.1:6379, no password, reachable only inside the site's PHP container (Jon, 02:3x). Use for cache, sessions and queue; database drivers stay as fallback. Not yet enabled on the site.
 - Options now open with PostgreSQL (not decided, each needs its own slice and review): `jsonb` with GIN indexes for custom fields (1.2); row-level security policies on tenant tables as a second, database-side tenant fence behind `src/tenancy.rs` (1.1), set per connection from the tenant context [A: needs a per-request `SET` hook on pooled connections, unverified in laravel-rust 0.1.4].
