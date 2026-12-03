@@ -17,7 +17,33 @@ Host: Enhance website container, user `rusty_mo1` (website user only, never root
 
 ## Panel settings
 - Startup: `./rusty-crm serve --host 0.0.0.0 --port 8000`, working dir `deploys/current`.
-- `~/.env` needs: APP_KEY, APP_ENV=production, APP_DEBUG, APP_URL, DB_CONNECTION=mysql, DATABASE_URL. MariaDB is socket-only: `mysql://USER:PASS@localhost/DB?socket=/run/mysqld/mysqld.sock` (percent-encode the password). Never commit it.
+- `~/.env` needs: APP_KEY, APP_ENV=production, APP_DEBUG, APP_URL, DB_CONNECTION=postgres, DATABASE_URL. Never commit `~/.env`.
+
+## Database (PostgreSQL)
+Production is PostgreSQL. DB user `rusty_mo1_crm`. No password goes in this repo, an issue or chat.
+
+Unix socket (preferred), socket directory `/var/run/postgresql`:
+
+    DATABASE_URL=postgres://rusty_mo1_crm@%2Fvar%2Frun%2Fpostgresql/DBNAME
+
+The host is the socket directory, percent-encoded (`/` = `%2F`). SQLx then connects to `/var/run/postgresql/.s.PGSQL.5432`. Equivalent form: `postgres:///DBNAME?host=/var/run/postgresql&user=rusty_mo1_crm`.
+
+TCP fallback, if the socket is not reachable from the container:
+
+    DATABASE_URL=postgres://rusty_mo1_crm@10.169.0.24:5432/DBNAME
+
+Password, if the server asks for one: keep it out of `DATABASE_URL` and put it in `~/.pgpass` (mode 0600, line `*:5432:DBNAME:rusty_mo1_crm:<password>`) or `PGPASSWORD` in `~/.env`. SQLx reads both when the URL has no password. If it must go in the URL, percent-encode it.
+
+`DBNAME` is a placeholder: use the database name Enhance shows for the site.
+
+What is verified and what is not:
+- [V] Framework: feature `database-postgres` (laravel-rust 0.1.4 `Cargo.toml`). A `DATABASE_URL` starting `postgres://` or `postgresql://` selects the Postgres driver and is parsed by SQLx's `PgConnectOptions` unchanged (laravel-rust-database 0.1.4 `db/backend.rs`).
+- [V] SQLx 0.9.1 (`sqlx-postgres/src/options/parse.rs`): a host starting with `/` after percent-decoding is a socket directory; so is a `host=` query value starting with `/`; both have upstream unit tests. Without a URL password, SQLx uses `PGPASSWORD`, then `PGPASSFILE` / `~/.pgpass`. `Application::run` exports `.env` into the process environment before connecting (laravel-rust 0.1.4 `foundation/console.rs`), so `PGPASSWORD` in `~/.env` reaches SQLx.
+- [A] Not tested against the server: that `/var/run/postgresql` exists inside the website container, the server's auth method for `rusty_mo1_crm` on the socket (peer auth would fail, as the OS user is `rusty_mo1`), the database name, the server version, and that `10.169.0.24:5432` is reachable from the container.
+- [A] `.pgpass` host matching with a socket: SQLx matches on the host it was given, so use `*` in the host field.
+
+## Backups
+`pg_dump -Fc` of the database (owner to be named, ULTRAPLAN O7), plus `~/shared/storage`. Dumps never go into git or issues.
 
 ## Verify
 `curl -s -o /dev/null -w '%{http_code}' https://rusty.morby.org/up` returns 200; `cat deploys/current/REVISION`; migration lines in the deploy log.
@@ -27,4 +53,4 @@ Panel deploy history: redeploy an earlier release still in `deploys/` (last 5 ke
 
 ## Gotchas seen on first deploy
 - `migrate --no-interaction` is answered "no" in production: use `--force`.
-- Nothing listens on TCP 3306 in the container: use the socket.
+- (MariaDB era, superseded) nothing listened on TCP 3306 in the container; prefer the Postgres socket above.

@@ -7,8 +7,8 @@ fn database(env: &Env) -> Database {
 
     database
         .add_connection(
-            "mysql",
-            ConnectionConfig::new("mysql://user:password@127.0.0.1/rusty_crm"),
+            "postgres",
+            ConnectionConfig::new("postgres://postgres@127.0.0.1/rusty_crm"),
         )
         .apply_env(env);
 

@@ -16,7 +16,7 @@ Legend: **[V]** verified in the installed 0.1.4 docs. **[A]** assumption not ver
 | F2 | Route model binding by primary key binds independently of any parent, with no extra filter. | [V] models.md "Route model binding", "Nested models" | `pub async fn show(account: Account)` on `/accounts/{account}` would leak across tenants. Banned for tenant-owned models. |
 | F3 | Model hooks (`creating`, `updating`, `deleting`) and events (`Created/Updated/Deleted<M>`) run only for single-model writes. `insert`, `upsert`, `update_values`, and query-level `update`/`delete` skip both. | [V] models.md "Which writes run hooks and events" | Bulk writes need an explicit tenant filter and explicit audit. Reviewed by hand. |
 | F4 | Context is task-local. `context::add_hidden/get_hidden` keep values out of logs. Context values propagate into queued jobs and workflows. `tokio::spawn` loses context; `laravel::task::spawn` keeps it. | [V] context.md, queues.md | The active tenant lives in context. Never `tokio::spawn`. |
-| F5 | Migrations are forward-only (no `down`). MariaDB/MySQL DDL commits implicitly, so a failed migration can be half-applied. | [V] migrations.md | One table change per migration file. Additive only. |
+| F5 | Migrations are forward-only (no `down`). On PostgreSQL a migration taking `&mut AnyTransaction` runs in one transaction, DDL included, so a failure rolls back cleanly. | [V] migrations.md | One table change per migration file still (small, reviewable). Additive only. |
 | F6 | Packages integrate through `ServiceProvider` (`config`, `register`, `boot`) registered with `with_providers`; `Registrar` exposes `routing()`, `middleware()`, `events()`, `commands()`, `schedule()`, `migrations()`. Packages cannot register auth guards. | [V] packages.md | Plugins are compile-time. The framework already provides the wiring half. |
 | F7 | Stateless auth is a `RequestGuard` service plus `Authenticate::via::<G>()`. | [V] authentication.md | API tokens need no extra framework. |
 | F8 | `#[policy]` methods may be `async` and return `laravel::Result<Access>`; `before(user, ability)` exists. | [V] authorization.md | RBAC plugs into policies. |
@@ -24,7 +24,7 @@ Legend: **[V]** verified in the installed 0.1.4 docs. **[A]** assumption not ver
 | F10 | JSON: `col("data->key")`, `json_contains`, `json_has_key`, `json_length`; documented for PostgreSQL, MySQL and MariaDB. | [V] queries.md | Custom field values can live in a JSON column. |
 | F11 | Worker: `queue:work --stop-when-empty --max-time=N`. Scheduler: cron running `schedule:run` each minute. | [V] queues.md, scheduling.md | Needs cron or a second process on Enhance (open item O2). |
 | F12 | **Every push to `main` builds and force-publishes `release`, and Enhance auto-deploys it, running `migrate --force` before the switch.** | docs/DEPLOY.md, release.yml | No direct pushes to `main`. Old binary briefly runs against the new schema. |
-| F13 | CI tests run on `mysql:8`. Production is MariaDB. | ci.yml, DEPLOY.md | Parity gap (JSON, DDL, collation). Fixed in slice S01. |
+| F13 | Production is PostgreSQL (decision 2 Dec 2026, replaces MariaDB). CI runs `postgres:16`. | ci.yml, DEPLOY.md | S01 pinned MariaDB; S01b switches CI, `.env.example` and the Cargo feature back to Postgres. Pin the CI major version to production's once known. |
 | F14 | Cargo `build-dir` is `{cargo-cache-home}/build/laravel-rust`, not `./target`. `~/.cargo` is already 2.2 GB; 7 GB free. | .cargo/config.toml | "Clean target/" must also clear that build dir (section 4.6). |
 | F15 | Tests get an isolated numbered DB copy per test and roll back; the DB user must be able to create databases. Test requests go to the `APP_URL` host. | [V] testing.md | Subdomain tenancy is awkward to test; session tenancy is not. |
 
@@ -35,8 +35,8 @@ Legend: **[V]** verified in the installed 0.1.4 docs. **[A]** assumption not ver
 - **O3 Mail.** `.env.example` points at Resend. A Resend account is a third-party commitment. Until decided, `MAIL_MAILER=log`; invites show a copyable link.
 - **O4 New crates.** `sha2`, `hex` (API tokens, webhook HMAC), `csv` (import/export). Each is named in its slice; confirm they are acceptable.
 - **O5 Repo home.** Remote is GitHub `jpmorby/rusty-crm`; the estate rule is scm.morby.org. Not addressed here.
-- **O6 Production MariaDB version** is unknown. S01 needs it to pin the CI image.
-- **O7 Backups** of the database and `~/shared/storage` are outside this repo. Someone must own them before real customer data arrives.
+- **O6** Closed: production database is PostgreSQL (see Decisions). Production server major version still to confirm for the CI pin.
+- **O7 Backups** of the database (`pg_dump -Fc`) and `~/shared/storage` are outside this repo. Someone must own them before real customer data arrives.
 - **O8 Redis** is compiled in (`redis` feature) but assumed absent on Enhance. Plan uses database queue, cache and sessions.
 
 ---
@@ -47,7 +47,7 @@ Legend: **[V]** verified in the installed 0.1.4 docs. **[A]** assumption not ver
 
 **Decision.** One database, one schema. Every tenant-owned table has `tenant_id BIGINT NOT NULL`, a foreign key to `tenants`, and every index and unique key starts with `tenant_id`.
 
-**Why.** One MariaDB database per Enhance site; schema-per-tenant would multiply migrations and breaks the "migrate once per deploy" route. Shared schema is how Salesforce does it.
+**Why.** One PostgreSQL database per site; schema-per-tenant would multiply migrations and breaks the "migrate once per deploy" route. Shared schema is how Salesforce does it.
 
 **Identity.** `users` stays global (one login). `memberships (tenant_id, user_id, role_id, status)` joins users to tenants. A user may belong to several tenants and has one active tenant per session.
 
@@ -79,7 +79,7 @@ Legend: **[V]** verified in the installed 0.1.4 docs. **[A]** assumption not ver
 - `object_definitions (tenant_id NULL for standard, key, label, plural_label, is_custom, plugin_key NULL)` and `field_definitions (tenant_id, object_key, api_name, label, field_type, required, unique_within_tenant, options JSON, position, deactivated_at)`.
 - Standard objects and their built-in fields are declared in code (`src/metadata/standard.rs`), not rows, so a deploy cannot drift from the binary. Tenant rows only add to them.
 
-**Why.** Typed columns keep core reporting, indexes and foreign keys honest; JSON gives tenants fields with no DDL at runtime (runtime DDL on a shared MariaDB is the thing to avoid). MariaDB stores JSON as LONGTEXT with a validity check and has no JSON indexes.
+**Why.** Typed columns keep core reporting, indexes and foreign keys honest; JSON gives tenants fields with no DDL at runtime (runtime DDL on a shared database is the thing to avoid). Use `jsonb` columns (`table.jsonb(..)` [V schema builder]); GIN or expression indexes on hot custom-field paths are an option later.
 
 **Rules.**
 - Field types (MVP): text, long_text, number, decimal, boolean, date, datetime, picklist, multi_picklist, email, phone, url, lookup. Formula, roll-up and auto-number are later.
@@ -88,7 +88,7 @@ Legend: **[V]** verified in the installed 0.1.4 docs. **[A]** assumption not ver
 - Dynamic input cannot use a static `Valid<T>` struct. Handlers accept the typed part via `Valid<T>` and the custom part as a `serde_json::Map`, validated by `metadata::validate(object, map)` which returns framework-style field errors [A: how to return custom validation errors in the same shape; see validation.md / errors.md].
 - Filter and sort on custom fields go through `metadata::query` which builds `col("custom_fields->api_name")` from a definition, never from raw user input (allow-list).
 - Later, when a tenant needs fast filters: additive `record_field_index (tenant_id, object_key, record_id, field_id, value_string, value_number, value_date)` maintained on write. Not MVP.
-- [A] JSON path queries through the builder behave the same on MariaDB as MySQL. S14 must include a test that runs on the MariaDB CI image.
+- [A] JSON path queries through the builder behave on `jsonb` as documented for PostgreSQL. S14 must include a test that runs on the Postgres CI image.
 
 ### 1.3 Plugins
 
@@ -236,11 +236,11 @@ Each slice is one worker session, one branch, one PR. Migration names are sugges
 ### Phase 0: foundation
 
 **S01 CI parity and guard rails**
-- Goal: CI tests on MariaDB (pin to production version, O6); PRs run CI; `scripts/check-tenant-scope.sh` exists (empty table list) and runs in CI; `docs/CONTRIBUTING.md` holds section 4.
+- Goal: CI tests on the production database engine (now PostgreSQL, see S01b); PRs run CI; `scripts/check-tenant-scope.sh` exists (empty table list) and runs in CI; `docs/CONTRIBUTING.md` holds section 4.
 - Files: `.github/workflows/ci.yml`, `scripts/check-tenant-scope.sh`, `docs/CONTRIBUTING.md`. Migrations: none.
-- Tests: existing two tests pass on MariaDB.
+- Tests: existing two tests pass on the CI database.
 - Accept: green CI on a PR; the script fails on a deliberately bad sample (fixture in the PR description, not committed).
-- Risks: the MariaDB service image health check and the framework's test-database creation rights [V requirement]; duplicated `--health-retries` line in ci.yml should be cleaned. Depends: O6.
+- Risks: the database service image health check and the framework's test-database creation rights [V requirement]; duplicated `--health-retries` line in ci.yml should be cleaned. Depends: O6.
 
 **S02 Tenants and memberships (data only)**
 - Goal: `Tenant` and `Membership` models with factories.
@@ -296,7 +296,7 @@ Each slice is one worker session, one branch, one PR. Migration names are sugges
 - Goal: contacts belonging to an account (optional), composite FK.
 - Files: `src/models/contact.rs`, handlers, pages, tests. Migrations: `create_contacts_table`.
 - Tests: std tests; cannot attach a contact to another tenant's account (422/404 and the FK refuses it at DB level); account page lists contacts without N+1.
-- Accept: eager loading or `with_count` on lists. Risks: composite FK naming on MariaDB. Depends: S09.
+- Accept: eager loading or `with_count` on lists. Risks: composite FK naming (63-byte identifier limit on PostgreSQL). Depends: S09.
 
 **S11 Ownership and org-wide defaults**
 - Goal: section 1.4 layer 2 without manual shares: `owner_id` semantics, `object_sharing` table and settings page, the visibility condition applied to accounts and contacts lists and per-record checks, `view_all`/`modify_all`.
@@ -319,8 +319,8 @@ Each slice is one worker session, one branch, one PR. Migration names are sugges
 **S14 Custom fields on standard objects**
 - Goal: admin UI to add/deactivate custom fields (MVP types) on accounts and contacts; values validated by `metadata::validate`; rendered by the generic form/detail components.
 - Files: `src/metadata/{validate,fields}.rs`, `src/http/handlers/settings/fields.rs`, record components, account/contact handlers. Migrations: none (columns exist).
-- Tests: each field type accepts good and rejects bad input; required enforced; unknown keys rejected; deactivated field hidden but data kept; JSON filter query works on the MariaDB CI image.
-- Accept: `api_name` immutable; limit of custom fields per object. Risks: validation error shape [A]; MariaDB JSON behaviour [A]. Depends: S13.
+- Tests: each field type accepts good and rejects bad input; required enforced; unknown keys rejected; deactivated field hidden but data kept; JSON filter query works on the Postgres CI image.
+- Accept: `api_name` immutable; limit of custom fields per object. Risks: validation error shape [A]; `jsonb` path behaviour [A]. Depends: S13.
 
 **S15 List views**
 - Goal: metadata-driven columns, filters (allow-listed operators per type), sort, pagination; saved per-user and shared `list_views`.
@@ -477,7 +477,7 @@ Suggested order: S01-S08, S09-S15, S16-S23, S24-S28, S29-S36. S26 can move earli
 
 ### 4.3 Test before push
 - Required before every push: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (or `cargo test <filter>` during work, full run before the last push), `npm run types:check`, `npm run check`.
-- Tests need a MySQL/MariaDB the test user can create databases on [V]. If the worker's machine has none, say so in the PR and let PR CI be the gate; never claim "tests pass" without having seen them pass, locally or in CI, and link the run.
+- Tests need a PostgreSQL the test user can create databases on [V]. If the worker's machine has none, say so in the PR and let PR CI be the gate; never claim "tests pass" without having seen them pass, locally or in CI, and link the run.
 - Every slice ships tests in the same PR. No test, no review.
 - Tests are HTTP feature tests with fakes (`queue::fake`, `mail::fake`, `storage::fake`, `event::fake`, HTTP fake), per AGENTS.md. Do not test the framework.
 
@@ -485,7 +485,7 @@ Suggested order: S01-S08, S09-S15, S16-S23, S24-S28, S29-S36. S26 can move earli
 - Additive only: new tables, new nullable or defaulted columns, new indexes. No drop, rename, type narrowing or `NOT NULL` without default on an existing table. The previous release must keep working against the new schema (F12), and a rollback to it must too.
 - Removing or renaming is expand-contract over at least two releases, and the contract step is its own slice with its own approval.
 - Never edit a migration that has been merged. Add a new one.
-- One table change per file (F5). MariaDB only: no partial or expression indexes, no `jsonb`/GIN, no arrays, no `RETURNING` assumptions, no Postgres enums, no transactional DDL assumptions. Use the schema builder; raw SQL only with a comment saying why, and it must be MariaDB-valid.
+- One table change per file (F5). PostgreSQL only (no MySQL/MariaDB portability required). Use the schema builder; raw SQL only with a comment saying why. `jsonb`, partial indexes and GIN are allowed where a slice justifies them. No Postgres enum types (use text plus validation; enums are hard to change forward-only).
 - Identifier names under 64 characters (composite FK and index names get long; pass `.name(..)`).
 - Data backfills are idempotent and chunked, and run in a non-transactional migration only when they must [V option exists].
 - Every new tenant-owned table: `tenant_id` not null + FK, `unique(tenant_id, id)` if anything will reference it, indexes leading with `tenant_id`, and its name added to `scripts/check-tenant-scope.sh` in the same commit.
@@ -543,7 +543,7 @@ For every tenant-owned resource touched, tests exist where tenants A and B each 
 - [ ] No new dependency without it being named in the slice; no secrets, real personal data or `.env` in the diff.
 
 ### 5.4 Upgrade and rollback paths
-- [ ] Migrations additive, one table per file, MariaDB-valid, never editing merged ones; names under 64 characters.
+- [ ] Migrations additive, one table per file, PostgreSQL-valid, never editing merged ones; names 63 bytes or fewer.
 - [ ] Previous release runs against the new schema (new columns nullable or defaulted; no code assumes backfill finished).
 - [ ] Backfills idempotent; safe to re-run after a half-applied migration.
 - [ ] Clean `migrate` from empty and from the current production schema (CI proves the first; the PR states how the second was reasoned).
@@ -569,7 +569,7 @@ For every tenant-owned resource touched, tests exist where tenants A and B each 
 1. Session read/write API used by `ResolveTenant` (S04).
 2. A generic `TenantOwned` trait can use `#[model]` typed column constants; otherwise a macro (S04).
 3. Custom (dynamic) validation errors can be returned in the framework's standard error shape (S14).
-4. JSON path conditions behave on MariaDB as documented for MySQL; MariaDB version unknown (S01, S14).
+4. JSON path conditions behave on `jsonb` as documented; production PostgreSQL major version unknown (S01b, S14).
 5. An in-crate `ServiceProvider` can be registered with `with_providers` (S29).
 6. Whether custom `RequestGuard`s need registering in `with_auth` beyond `Authenticate::via` (S24).
 7. A query-count hook is usable in tests (5.2).
@@ -585,6 +585,7 @@ For every tenant-owned resource touched, tests exist where tenants A and B each 
 - O3 Mail uses our own cluster/relays, not Resend.
 - O4 New crates `sha2`, `hex`, `csv` approved.
 - O5 Mirror the repo to scm.morby.org (needs a noc item).
-- O6 MariaDB accepted; Postgres to be evaluated later (keep SQL portable).
-- O7 Backups: suggestions pending.
+- O6 SUPERSEDED (Jon, 2 Dec 2026): PostgreSQL, not MariaDB. The MariaDB switch (commit afc8b8e) assumed Enhance had no Postgres, which was wrong. Production: Unix socket `/var/run/postgresql`, fallback TCP 10.169.0.24, DB user `rusty_mo1_crm` (docs/DEPLOY.md). O6 closed. Done in slice S01b.
+- O7 Backups: suggestions pending; the database part becomes `pg_dump -Fc` (owner to be named).
 - O8 Redis available at 127.0.0.1:6379, no password, reachable only inside the site's PHP container (Jon, 02:3x). Use for cache, sessions and queue; database drivers stay as fallback. Not yet enabled on the site.
+- Options now open with PostgreSQL (not decided, each needs its own slice and review): `jsonb` with GIN indexes for custom fields (1.2); row-level security policies on tenant tables as a second, database-side tenant fence behind `src/tenancy.rs` (1.1), set per connection from the tenant context [A: needs a per-request `SET` hook on pooled connections, unverified in laravel-rust 0.1.4].
